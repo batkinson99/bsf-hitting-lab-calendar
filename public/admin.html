@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BSF Lab">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.json">
 <title>BSF Hitting Lab — Admin</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
@@ -35,6 +41,7 @@
       <button data-tab="sessions" type="button">Sessions</button>
       <button data-tab="blocked" type="button">Blocked days</button>
       <button data-tab="deliveries" type="button">Email delivery</button>
+      <button data-tab="notifications" type="button">Notifications</button>
       <button data-tab="export" type="button">Export</button>
       <button id="logout-btn" type="button">Sign out</button>
     </div>
@@ -91,6 +98,19 @@
       </div>
     </div>
 
+    <div id="tab-notifications" class="hidden">
+      <div class="card">
+        <h2>Booking notifications</h2>
+        <p class="muted">Get a phone notification when someone books, cancels, or reschedules — instead of waiting on email. The owner-copy emails keep going until you decide to turn them off.</p>
+        <p id="push-ios-hint" class="notice hidden"><strong>iPhone: add this site to your Home Screen first.</strong> In Safari, tap Share → Add to Home Screen, then open the site from the Home Screen and come back here to enable notifications.</p>
+        <p id="push-status" class="muted">Checking notification status…</p>
+        <button id="push-enable" class="primary" type="button">Enable notifications</button>
+        <button id="push-test" type="button">Send test notification</button>
+        <button id="push-disable" type="button">Turn off notifications</button>
+        <div id="push-error" class="error hidden"></div>
+      </div>
+    </div>
+
     <div id="tab-export" class="hidden">
       <div class="card">
         <h2>Export &amp; backup</h2>
@@ -99,6 +119,18 @@
         <p><a href="/api/export.csv">Public bookings CSV (no emails/phones)</a></p>
         <p class="muted">Tip: download the full CSV weekly. The database is on Neon (free tier) — if it is ever reset, the CSV is the record.</p>
       </div>
+    </div>
+
+    <div class="card" id="password-card">
+      <h2>Change admin password</h2>
+      <label for="new-password">New password</label>
+      <input id="new-password" type="password" autocomplete="new-password">
+      <label for="confirm-password">Confirm new password</label>
+      <input id="confirm-password" type="password" autocomplete="new-password">
+      <div id="pw-error" class="error hidden"></div>
+      <p id="pw-success" class="hidden"></p>
+      <button id="pw-change" class="primary" type="button">Change password</button>
+      <p class="muted">At least 8 characters. Use the new password next time you sign in.</p>
     </div>
   </div>
 </main>

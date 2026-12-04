@@ -7,12 +7,6 @@ function isoDate(d) {
 function chicagoToday() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
 }
-function mondayOf(iso) {
-  const d = new Date(iso + "T12:00:00");
-  const dow = (d.getDay() + 6) % 7; // Mon=0
-  d.setDate(d.getDate() - dow);
-  return isoDate(d);
-}
 function addDays(iso, n) {
   const d = new Date(iso + "T12:00:00");
   d.setDate(d.getDate() + n);
@@ -30,8 +24,8 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-let weekStart = mondayOf(chicagoToday());
-let currentWeek = null;
+let windowStart = chicagoToday(); // start of the current 10-day window
+let currentDays = null;
 let selected = null; // {date, start, end}
 let savedContact = {};
 try { savedContact = JSON.parse(localStorage.getItem("bsf-lab-contact") || "{}"); } catch (_) {}
@@ -40,13 +34,13 @@ function showSundayNotice() {
   if (chicagoToday() <= "2026-12-06") $("sunday-notice").classList.remove("hidden");
 }
 
-async function loadWeek() {
+async function loadDays() {
   const email = ($("email").value || "").trim();
-  const qs = new URLSearchParams({ start: weekStart });
+  const qs = new URLSearchParams({ start: windowStart, days: "10" });
   if (email) qs.set("email", email);
   let res;
   try {
-    res = await fetch("/api/week?" + qs.toString());
+    res = await fetch("/api/days?" + qs.toString());
   } catch (e) {
     $("db-warning").classList.remove("hidden");
     return;
@@ -56,17 +50,19 @@ async function loadWeek() {
     return;
   }
   $("db-warning").classList.add("hidden");
-  currentWeek = await res.json();
-  renderWeek();
+  currentDays = await res.json();
+  renderDays();
 }
 
-function renderWeek() {
+function renderDays() {
   const today = chicagoToday();
-  $("week-label").textContent = "Week of " + fmtDay(currentWeek.weekStart);
-  $("prev-week").disabled = currentWeek.weekStart <= mondayOf(today);
+  const first = currentDays.days[0];
+  const last = currentDays.days[currentDays.days.length - 1];
+  $("week-label").textContent = fmtDay(first.date) + " – " + fmtDay(last.date);
+  $("back-today").classList.toggle("hidden", windowStart <= today);
   const box = $("week");
   box.innerHTML = "";
-  for (const day of currentWeek.days) {
+  for (const day of currentDays.days) {
     if (day.date < today) continue; // past days are invisible to bookers
     const div = document.createElement("div");
     div.className = "day";
@@ -129,7 +125,7 @@ function selectSession(date, s) {
 }
 
 function updateUsageLine() {
-  const u = currentWeek && currentWeek.usage;
+  const u = currentDays && currentDays.usage;
   $("usage-line").textContent = u
     ? `Weekly Sessions Remaining: ${u.remaining} of ${u.included} included sessions this week.`
     : "Your membership includes 2 sessions per week.";
@@ -178,7 +174,7 @@ async function confirmBooking() {
     panel.scrollIntoView({ behavior: "smooth" });
     selected = null;
     $("selected-session").textContent = "No session selected yet.";
-    await loadWeek();
+    await loadDays();
   } catch (e) {
     err.textContent = e.message;
     err.classList.remove("hidden");
@@ -239,19 +235,19 @@ async function cancelBooking(id, email) {
     alert("Booking cancelled.");
   }
   await findBookings();
-  await loadWeek();
+  await loadDays();
 }
 
 async function rescheduleBooking(id, email) {
-  // Offer open sessions from the currently loaded week.
+  // Offer open sessions from the currently loaded 10 days.
   const options = [];
-  for (const day of currentWeek.days) {
+  for (const day of currentDays.days) {
     if (day.date < chicagoToday()) continue;
     for (const s of day.sessions) {
       if (!s.closedReason) options.push({ date: day.date, start: s.start, end: s.end });
     }
   }
-  if (!options.length) { alert("No open sessions in this week — try next week."); return; }
+  if (!options.length) { alert("No open sessions in the next 10 days — try the next 10 days."); return; }
   const choice = prompt(
     "Pick a new session (type the number):\n" +
     options.map((o, i) => `${i + 1}. ${fmtDay(o.date)}, ${fmtTime(o.start)} – ${fmtTime(o.end)}`).join("\n")
@@ -267,22 +263,20 @@ async function rescheduleBooking(id, email) {
   if (!res.ok) { alert(data.error || "Reschedule failed."); return; }
   alert(`Rescheduled to ${fmtDay(data.booking.date)}, ${fmtTime(data.booking.start)}.`);
   await findBookings();
-  await loadWeek();
+  await loadDays();
 }
 
-$("prev-week").addEventListener("click", () => {
-  const prev = addDays(weekStart, -7);
-  if (prev < mondayOf(chicagoToday())) return;
-  weekStart = prev;
-  loadWeek();
+$("back-today").addEventListener("click", () => {
+  windowStart = chicagoToday();
+  loadDays();
 });
-$("next-week").addEventListener("click", () => {
-  weekStart = addDays(weekStart, 7);
-  loadWeek();
+$("next-days").addEventListener("click", () => {
+  windowStart = addDays(windowStart, 10);
+  loadDays();
 });
 $("confirm-booking").addEventListener("click", confirmBooking);
 $("find-bookings").addEventListener("click", findBookings);
-$("email").addEventListener("change", loadWeek);
+$("email").addEventListener("change", loadDays);
 
 // Prefill saved contact.
 if (savedContact.firstName) $("first-name").value = savedContact.firstName;
@@ -291,4 +285,4 @@ if (savedContact.email) { $("email").value = savedContact.email; $("manage-email
 if (savedContact.phone) $("phone").value = savedContact.phone;
 
 showSundayNotice();
-loadWeek();
+loadDays();

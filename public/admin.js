@@ -88,11 +88,12 @@ document.querySelectorAll(".tabs [data-tab]").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tabs [data-tab]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
-    for (const t of ["calendar", "sessions", "blocked", "deliveries", "export"]) {
+    for (const t of ["calendar", "sessions", "blocked", "deliveries", "notifications", "export"]) {
       $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
     }
     if (btn.dataset.tab === "sessions" || btn.dataset.tab === "blocked") loadSchedule();
     if (btn.dataset.tab === "deliveries") loadDeliveries();
+    if (btn.dataset.tab === "notifications") loadPushStatus();
   });
 });
 
@@ -207,5 +208,129 @@ async function loadDeliveries() {
     });
   });
 }
+
+// ---- Push notifications (admin only) ---------------------------------------
+function pushSupported() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+function isIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function isStandalone() {
+  return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function localSubscription() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    return reg ? await reg.pushManager.getSubscription() : null;
+  } catch (_) {
+    return null;
+  }
+}
+async function loadPushStatus() {
+  const statusEl = $("push-status");
+  const errEl = $("push-error");
+  errEl.classList.add("hidden");
+  if (isIOS() && !isStandalone()) $("push-ios-hint").classList.remove("hidden");
+  if (!pushSupported()) {
+    statusEl.textContent = "This browser doesn't support push notifications.";
+    $("push-enable").disabled = true;
+    $("push-test").disabled = true;
+    $("push-disable").disabled = true;
+    return;
+  }
+  const res = await api("/api/admin/push-status");
+  if (!res.ok) { statusEl.textContent = "Couldn't check notification status."; return; }
+  const data = await res.json();
+  const local = await localSubscription();
+  if (!data.configured) {
+    statusEl.textContent = "Push isn't set up on the server yet (VAPID keys missing) — notifications can't be enabled until then.";
+    $("push-enable").disabled = true;
+  } else if (data.count > 0 && local) {
+    statusEl.textContent = `Subscribed — ${data.count} device${data.count === 1 ? "" : "s"} will get a notification when someone books, cancels, or reschedules.`;
+  } else if (data.count > 0) {
+    statusEl.textContent = `Subscribed on ${data.count} other device${data.count === 1 ? "" : "s"} — this browser isn't subscribed yet.`;
+  } else {
+    statusEl.textContent = "Not subscribed yet on any device.";
+  }
+  $("push-test").disabled = !(data.count > 0);
+}
+
+$("push-enable").addEventListener("click", async () => {
+  const errEl = $("push-error");
+  errEl.classList.add("hidden");
+  try {
+    if (!pushSupported()) throw new Error("This browser doesn't support push notifications.");
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") throw new Error("Notification permission was not granted.");
+    const keyRes = await fetch("/api/push-public-key");
+    const keyData = await keyRes.json();
+    if (!keyData.publicKey) throw new Error("Push isn't set up on the server yet (VAPID keys missing).");
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+    });
+    const res = await api("/api/admin/push-subscribe", { method: "POST", body: JSON.stringify({ subscription: sub.toJSON() }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Subscribe failed.");
+    await loadPushStatus();
+  } catch (err) {
+    errEl.textContent = err && err.message ? err.message : String(err);
+    errEl.classList.remove("hidden");
+  }
+});
+
+$("push-test").addEventListener("click", async () => {
+  const errEl = $("push-error");
+  errEl.classList.add("hidden");
+  const res = await api("/api/admin/push-test", { method: "POST" });
+  const data = await res.json();
+  if (!res.ok) { errEl.textContent = data.error || "Test failed."; errEl.classList.remove("hidden"); return; }
+  $("push-status").textContent = `Test sent to ${data.sent} device${data.sent === 1 ? "" : "s"}${data.failed ? ` (${data.failed} failed)` : ""}.`;
+});
+
+$("push-disable").addEventListener("click", async () => {
+  const errEl = $("push-error");
+  errEl.classList.add("hidden");
+  try {
+    const sub = await localSubscription();
+    if (sub) {
+      await api("/api/admin/push-unsubscribe", { method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }) });
+      await sub.unsubscribe();
+    }
+    await loadPushStatus();
+  } catch (err) {
+    errEl.textContent = err && err.message ? err.message : String(err);
+    errEl.classList.remove("hidden");
+  }
+});
+
+// ---- Change admin password ---------------------------------------------------
+$("pw-change").addEventListener("click", async () => {
+  const errEl = $("pw-error");
+  const okEl = $("pw-success");
+  errEl.classList.add("hidden");
+  okEl.classList.add("hidden");
+  const np = $("new-password").value;
+  const cp = $("confirm-password").value;
+  if (np !== cp) { errEl.textContent = "New passwords do not match."; errEl.classList.remove("hidden"); return; }
+  const res = await api("/api/admin/change-password", { method: "POST", body: JSON.stringify({ newPassword: np }) });
+  const data = await res.json();
+  if (!res.ok) { errEl.textContent = data.error || "Failed to change password."; errEl.classList.remove("hidden"); return; }
+  okEl.textContent = "Password changed.";
+  okEl.classList.remove("hidden");
+  $("new-password").value = "";
+  $("confirm-password").value = "";
+});
 
 checkStatus();
