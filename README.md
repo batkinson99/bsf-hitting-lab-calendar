@@ -9,8 +9,9 @@ Live: https://bsf-hitting-lab-calendar.onrender.com
 
 - Families pick a session and book with first name, last name, email, phone —
   one Confirm Booking button. No account, no signup, no approval.
-- Sessions (America/Chicago, 45 min): Mon–Fri 3:00–3:45, 3:50–4:35, 4:40–5:25,
-  5:30–6:15, 6:20–7:05, 7:10–7:55 PM; Sat 9:00–9:45, 9:50–10:35, 10:40–11:25,
+- Sessions (America/Chicago): Mon–Fri 1:00–2:00, 2:00–3:00 PM **College/Pro Only**
+  (1-hour sessions), then 3:00–3:45, 3:50–4:35, 4:40–5:25,
+  5:30–6:15, 6:20–7:05, 7:10–7:55 PM (45 min); Sat 9:00–9:45, 9:50–10:35, 10:40–11:25,
   11:30 AM–12:15 PM; Sundays closed except **Sun Dec 6, 2026, 9 AM–1 PM**
   (one-off, four sessions) with a notice on the page.
 - Capacity 4 per session. 2 sessions/week is guidance shown to families
