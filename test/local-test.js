@@ -40,6 +40,29 @@ async function main() {
   assert.ok(booking.icsToken);
   console.log("book ok:", booking.date, booking.start);
 
+  // 2b. College/Pro Only 1-hour slots carry their label; regular slots do not.
+  const labeled = await db.book(pool, {
+    firstName: "College",
+    lastName: "Player",
+    email: "college-player@example.com",
+    phone: "630-555-0100",
+    date: futureDate,
+    start: "13:00",
+  });
+  assert.strictEqual(labeled.label, "College/Pro Only");
+  const unlabeled = await db.book(pool, {
+    firstName: "Regular",
+    lastName: "Player",
+    email: "regular-player@example.com",
+    phone: "630-555-0100",
+    date: futureDate,
+    start: "15:50",
+  });
+  assert.strictEqual(unlabeled.label, null);
+  await db.cancelBooking(pool, labeled.id, "college-player@example.com");
+  await db.cancelBooking(pool, unlabeled.id, "regular-player@example.com");
+  console.log("label passthrough ok");
+
   // 3. Duplicate booking rejected.
   await assert.rejects(
     () =>
@@ -168,7 +191,12 @@ async function main() {
     ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"]
   );
   const mon = days10.days[0];
-  assert.strictEqual(mon.sessions.length, 6, "Monday should have 6 sessions");
+  assert.strictEqual(mon.sessions.length, 8, "Monday should have 8 sessions (2 College/Pro + 6 regular)");
+  assert.deepStrictEqual(mon.sessions.map((s) => s.start), ["13:00", "14:00", "15:00", "15:50", "16:40", "17:30", "18:20", "19:10"]);
+  assert.deepStrictEqual(
+    mon.sessions.map((s) => s.label || null),
+    ["College/Pro Only", "College/Pro Only", null, null, null, null, null, null]
+  );
   const sat = days10.days.find((d) => d.date === "2026-12-05");
   assert.strictEqual(sat.sessions.length, 4, "Saturday should have 4 sessions");
   assert.deepStrictEqual(sat.sessions.map((s) => s.start), ["09:00", "09:50", "10:40", "11:30"]);
