@@ -117,6 +117,7 @@ async function loadCalendar() {
       const row = document.createElement("div");
       row.className = "session";
       row.innerHTML = `<div class="info"><div class="time">${esc(fmtTime(s.start))} – ${esc(fmtTime(s.end))}</div>` +
+        (s.label ? `<div class="label-badge">${esc(s.label)}</div>` : "") +
         `<div class="spots">${s.filled} of ${s.capacity} spots filled</div>` +
         (s.roster.length ? `<div class="roster">${s.roster.map((x) => esc(x.firstName + " " + x.lastInitial + ".")).join(", ")}</div>` : `<div class="roster">No bookings yet</div>`) +
         `</div>`;

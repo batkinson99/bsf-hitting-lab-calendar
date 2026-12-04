@@ -89,6 +89,12 @@ function renderDays() {
       time.className = "time";
       time.textContent = fmtTime(s.start) + " – " + fmtTime(s.end);
       info.appendChild(time);
+      if (s.label) {
+        const badge = document.createElement("div");
+        badge.className = "label-badge";
+        badge.textContent = s.label;
+        info.appendChild(badge);
+      }
       const spots = document.createElement("div");
       spots.className = "spots";
       spots.textContent = `${s.filled} of ${s.capacity} spots filled` + (s.spotsLeft > 0 ? ` — ${s.spotsLeft} left` : " — full");
@@ -118,9 +124,10 @@ function renderDays() {
 }
 
 function selectSession(date, s) {
-  selected = { date, start: s.start, end: s.end };
+  selected = { date, start: s.start, end: s.end, label: s.label || null };
   $("selected-session").innerHTML =
-    `Selected: <strong>${esc(fmtDay(date))}, ${esc(fmtTime(s.start))} – ${esc(fmtTime(s.end))}</strong>`;
+    `Selected: <strong>${esc(fmtDay(date))}, ${esc(fmtTime(s.start))} – ${esc(fmtTime(s.end))}</strong>` +
+    (s.label ? ` <span class="label-badge">${esc(s.label)}</span>` : "");
   $("book-card").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -244,13 +251,13 @@ async function rescheduleBooking(id, email) {
   for (const day of currentDays.days) {
     if (day.date < chicagoToday()) continue;
     for (const s of day.sessions) {
-      if (!s.closedReason) options.push({ date: day.date, start: s.start, end: s.end });
+      if (!s.closedReason) options.push({ date: day.date, start: s.start, end: s.end, label: s.label || null });
     }
   }
   if (!options.length) { alert("No open sessions in the next 10 days — try the next 10 days."); return; }
   const choice = prompt(
     "Pick a new session (type the number):\n" +
-    options.map((o, i) => `${i + 1}. ${fmtDay(o.date)}, ${fmtTime(o.start)} – ${fmtTime(o.end)}`).join("\n")
+    options.map((o, i) => `${i + 1}. ${fmtDay(o.date)}, ${fmtTime(o.start)} – ${fmtTime(o.end)}${o.label ? " (" + o.label + ")" : ""}`).join("\n")
   );
   const idx = Number(choice) - 1;
   if (!options[idx]) return;
