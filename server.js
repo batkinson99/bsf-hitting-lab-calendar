@@ -1,0 +1,468 @@
+// BSF Hitting Lab — public no-account booking site.
+// Express + Postgres (Neon via DATABASE_URL). No build step.
+const express = require("express");
+const path = require("path");
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+const db = require("./lib/db");
+const mail = require("./lib/email");
+const t = require("./lib/time");
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+const RELAY_KEY = process.env.RELAY_KEY || "";
+
+app.use(express.json({ limit: "256kb" }));
+app.use(express.static(path.join(__dirname, "public"), { maxAge: "1h" }));
+
+let pool = null;
+let dbReady = false;
+
+function requireDb(req, res, next) {
+  if (!pool || !dbReady) {
+    return res.status(503).json({
+      error: "Database not connected yet. The booking database (Neon) is not configured — bookings are paused until it is connected.",
+    });
+  }
+  next();
+}
+
+function baseUrl(req) {
+  const proto = req.headers["x-forwarded-proto"] || req.protocol;
+  const host = req.headers["x-forwarded-host"] || req.get("host");
+  return `${proto}://${host}`;
+}
+
+// ---- Outbox flush ----------------------------------------------------------
+async function flushOutbox() {
+  if (!pool || !dbReady) return;
+  try {
+    const pending = await db.pendingDeliveries(pool, 20);
+    for (const d of pending) {
+      try {
+        const sent = await mail.trySendDirect(d);
+        if (sent) await db.markDelivery(pool, d.id, "sent");
+      } catch (err) {
+        await db.markDelivery(pool, d.id, "failed", String(err && err.message ? err.message : err));
+      }
+    }
+  } catch (_) {
+    // Never let email break booking.
+  }
+}
+
+async function queueBookingEmails(req, booking, verb) {
+  const url = baseUrl(req);
+  const conf = mail.confirmationEmail(booking, url);
+  await db.queueDelivery(pool, {
+    bookingId: booking.id,
+    kind: verb === "Lab session booked" ? "confirmation" : "confirmation_update",
+    toEmail: booking.email,
+    subject: conf.subject,
+    bodyText: conf.text,
+    bodyHtml: conf.html,
+  });
+  const owner = mail.ownerEmail(booking, verb);
+  await db.queueDelivery(pool, {
+    bookingId: booking.id,
+    kind: "owner_copy",
+    toEmail: db.OWNER_EMAIL,
+    subject: owner.subject,
+    bodyText: owner.text,
+    bodyHtml: owner.html,
+  });
+  flushOutbox().catch(() => {});
+}
+
+// ---- Public API ------------------------------------------------------------
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true, db: dbReady, time: t.nowChicago().toISO() });
+});
+
+app.get("/api/week", requireDb, async (req, res) => {
+  try {
+    const start = typeof req.query.start === "string" && req.query.start ? req.query.start : t.todayStr();
+    const week = await db.getWeek(pool, start);
+    const email = typeof req.query.email === "string" ? req.query.email : "";
+    let usage = null;
+    if (email) usage = await db.weeklyUsage(pool, email, start);
+    res.json({ ...week, usage });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+app.post("/api/book", requireDb, async (req, res) => {
+  try {
+    const { firstName, lastName, email, phone, date, start } = req.body || {};
+    if (!firstName || !lastName || !email || !phone || !date || !start)
+      return res.status(400).json({ error: "First name, last name, email, phone, date and session are all required." });
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ error: "That email address does not look right." });
+    const booking = await db.book(pool, { firstName, lastName, email, phone, date, start });
+    await queueBookingEmails(req, booking, "Lab session booked");
+    const usage = await db.weeklyUsage(pool, email, date);
+    res.json({
+      booking,
+      usage,
+      googleCalLink: mail.googleCalLink(booking),
+      icsUrl: `/api/ics/${booking.id}?token=${booking.icsToken}`,
+    });
+  } catch (err) {
+    res.status(err.code || 500).json({ error: err.message || "Booking failed." });
+  }
+});
+
+app.get("/api/my-bookings", requireDb, async (req, res) => {
+  try {
+    const email = req.query.email;
+    if (!email || !EMAIL_RE.test(email)) return res.status(400).json({ error: "A valid email is required." });
+    const bookings = await db.myBookings(pool, email);
+    res.json({ bookings });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/cancel", requireDb, async (req, res) => {
+  try {
+    const { bookingId, email, confirmForfeit } = req.body || {};
+    if (!bookingId || !email) return res.status(400).json({ error: "Booking and email are required." });
+    if (confirmForfeit) {
+      const booking = await db.confirmForfeitCancel(pool, bookingId, email);
+      await queueBookingEmails(req, booking, "Lab session cancelled (forfeited)");
+      return res.json({ booking });
+    }
+    const result = await db.cancelBooking(pool, bookingId, email);
+    if (result.needsForfeitConfirm) {
+      return res.json({ needsForfeitConfirm: true, hoursAway: result.hoursAway });
+    }
+    await queueBookingEmails(req, result.booking, "Lab session cancelled");
+    res.json({ booking: result.booking });
+  } catch (err) {
+    res.status(err.code || 500).json({ error: err.message || "Cancel failed." });
+  }
+});
+
+app.post("/api/reschedule", requireDb, async (req, res) => {
+  try {
+    const { bookingId, email, date, start } = req.body || {};
+    if (!bookingId || !email || !date || !start)
+      return res.status(400).json({ error: "Booking, email, date and session are required." });
+    const { oldBooking, booking } = await db.rescheduleBooking(pool, bookingId, email, date, start);
+    await queueBookingEmails(req, booking, "Lab session rescheduled");
+    res.json({
+      booking,
+      oldBooking,
+      googleCalLink: mail.googleCalLink(booking),
+      icsUrl: `/api/ics/${booking.id}?token=${booking.icsToken}`,
+    });
+  } catch (err) {
+    res.status(err.code || 500).json({ error: err.message || "Reschedule failed." });
+  }
+});
+
+app.get("/api/ics/:id", requireDb, async (req, res) => {
+  try {
+    const booking = await db.getBooking(pool, req.params.id);
+    if (!booking || booking.icsToken !== req.query.token)
+      return res.status(404).send("Not found.");
+    const ics = mail.icsContent(booking, baseUrl(req));
+    res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="bsf-lab-session-${booking.date}.ics"`);
+    res.send(ics);
+  } catch (err) {
+    res.status(500).send("Failed.");
+  }
+});
+
+app.get("/api/export.csv", requireDb, async (req, res) => {
+  // Public daily backup: bookings export. No emails or phone numbers are
+  // included in the public export; the full export lives in admin.
+  try {
+    const bookings = await db.allBookings(pool, 1000);
+    const lines = ["date,start,end,first_name,last_initial,status,created_at"];
+    for (const b of bookings) {
+      lines.push(
+        [b.date, b.start, b.end, b.firstName, (b.lastName || "?").charAt(0), b.status, b.createdAt]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(",")
+      );
+    }
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="bsf-lab-bookings.csv"`);
+    res.send(lines.join("\n"));
+  } catch (err) {
+    res.status(500).send("Failed.");
+  }
+});
+
+// ---- Relay (VM-side outbox sender) ----------------------------------------
+function requireRelay(req, res, next) {
+  if (!RELAY_KEY || req.headers["x-relay-key"] !== RELAY_KEY) {
+    return res.status(401).json({ error: "Unauthorized." });
+  }
+  next();
+}
+
+app.get("/api/relay/outbox", requireDb, requireRelay, async (req, res) => {
+  try {
+    const pending = await db.pendingDeliveries(pool, 50);
+    res.json({ deliveries: pending });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/relay/outbox/:id/:result", requireDb, requireRelay, async (req, res) => {
+  try {
+    const { id, result } = req.params;
+    if (result !== "sent" && result !== "failed") return res.status(400).json({ error: "Bad result." });
+    await db.markDelivery(pool, id, result, req.body && req.body.error ? String(req.body.error) : null);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+// ---- Admin -----------------------------------------------------------------
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function adminAuthed(req) {
+  if (!pool || !dbReady) return false;
+  const raw = req.headers.authorization || "";
+  const token = raw.startsWith("Bearer ") ? raw.slice(7) : req.cookies?.admin_token;
+  if (!token) return false;
+  const r = await pool.query(
+    "SELECT id FROM admin_tokens WHERE token_hash = $1 AND expires_at > now()",
+    [hashToken(token)]
+  );
+  return r.rows.length > 0;
+}
+
+function requireAdmin(req, res, next) {
+  adminAuthed(req)
+    .then((ok) => (ok ? next() : res.status(401).json({ error: "Admin sign-in required." })))
+    .catch(() => res.status(500).json({ error: "Auth check failed." }));
+}
+
+// Minimal cookie parsing (no extra dependency).
+app.use((req, res, next) => {
+  req.cookies = {};
+  const header = req.headers.cookie;
+  if (header) {
+    for (const part of header.split(";")) {
+      const [k, ...v] = part.trim().split("=");
+      if (k) req.cookies[k] = decodeURIComponent(v.join("="));
+    }
+  }
+  next();
+});
+
+app.get("/api/admin/status", async (req, res) => {
+  const authed = await adminAuthed(req).catch(() => false);
+  let needsSetup = false;
+  if (pool && dbReady) {
+    needsSetup = (await db.getSetting(pool, "admin_password_hash")) === null && !process.env.ADMIN_PASSWORD;
+  }
+  res.json({ authed, needsSetup, db: dbReady });
+});
+
+app.post("/api/admin/setup", requireDb, async (req, res) => {
+  try {
+    if (process.env.ADMIN_PASSWORD)
+      return res.status(400).json({ error: "Admin password is set by the server environment." });
+    if ((await db.getSetting(pool, "admin_password_hash")) !== null)
+      return res.status(400).json({ error: "Admin is already set up." });
+    const { password } = req.body || {};
+    if (!password || password.length < 8)
+      return res.status(400).json({ error: "Choose a password of at least 8 characters." });
+    await db.setSetting(pool, "admin_password_hash", await bcrypt.hash(password, 10));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/login", requireDb, async (req, res) => {
+  try {
+    const { password } = req.body || {};
+    const stored = await db.getSetting(pool, "admin_password_hash");
+    let ok = false;
+    if (stored) ok = await bcrypt.compare(password || "", stored);
+    if (!ok) return res.status(401).json({ error: "Wrong password." });
+    const token = crypto.randomBytes(32).toString("hex");
+    const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await pool.query("INSERT INTO admin_tokens (token_hash, expires_at) VALUES ($1, $2)", [
+      hashToken(token),
+      expires.toISOString(),
+    ]);
+    res.setHeader(
+      "Set-Cookie",
+      `admin_token=${token}; HttpOnly; Path=/; Max-Age=${30 * 24 * 60 * 60}; SameSite=Lax`
+    );
+    res.json({ ok: true, token });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/logout", requireAdmin, async (req, res) => {
+  res.setHeader("Set-Cookie", "admin_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax");
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/overview", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const week = await db.getWeek(pool, t.todayStr());
+    const deliveries = await db.listDeliveries(pool, 50);
+    const upcoming = await db.allBookings(pool, 200);
+    res.json({ week, deliveries, upcoming: upcoming.filter((b) => b.status === "confirmed") });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.get("/api/admin/schedule", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json({
+      overrides: await db.listOverrides(pool),
+      blocked: await db.listBlockedDays(pool),
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/session-override", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const { date, start, end, capacity, added, removed } = req.body || {};
+    if (!date || !start) return res.status(400).json({ error: "Date and start time are required." });
+    await db.addSessionOverride(pool, {
+      date,
+      start,
+      end: end || start,
+      capacity: Number(capacity) || db.DEFAULT_CAPACITY,
+      added: added !== false,
+      removed: !!removed,
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/session-override/delete", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const { date, start } = req.body || {};
+    await db.removeSessionOverride(pool, date, start);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/block-day", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const { date, reason } = req.body || {};
+    if (!date) return res.status(400).json({ error: "Date is required." });
+    await db.blockDay(pool, date, reason || "");
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/unblock-day", requireDb, requireAdmin, async (req, res) => {
+  try {
+    await db.unblockDay(pool, req.body.date);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.get("/api/admin/deliveries", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json({ deliveries: await db.listDeliveries(pool, 200) });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/deliveries/:id/retry", requireDb, requireAdmin, async (req, res) => {
+  try {
+    await pool.query("UPDATE deliveries SET status = 'queued', error = NULL WHERE id = $1", [req.params.id]);
+    flushOutbox().catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.get("/api/admin/export.csv", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const bookings = await db.allBookings(pool, 5000);
+    const lines = ["id,date,start,end,first_name,last_name,email,phone,status,forfeited,created_at"];
+    for (const b of bookings) {
+      lines.push(
+        [b.id, b.date, b.start, b.end, b.firstName, b.lastName, b.email, b.phone, b.status, b.forfeited, b.createdAt]
+          .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+          .join(",")
+      );
+    }
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="bsf-lab-bookings-full.csv"`);
+    res.send(lines.join("\n"));
+  } catch (err) {
+    res.status(500).send("Failed.");
+  }
+});
+
+// ---- Boot ------------------------------------------------------------------
+async function boot() {
+  if (process.env.DATABASE_URL) {
+    try {
+      pool = db.createPool(process.env.DATABASE_URL);
+      await pool.query("SELECT 1");
+      await db.initSchema(pool);
+      await db.seed(pool);
+      if (process.env.ADMIN_PASSWORD) {
+        const existing = await db.getSetting(pool, "admin_password_hash");
+        if (!existing) {
+          await db.setSetting(pool, "admin_password_hash", await bcrypt.hash(process.env.ADMIN_PASSWORD, 10));
+        }
+      }
+      dbReady = true;
+      console.log("Database connected.");
+    } catch (err) {
+      console.error("Database connection failed — running without a database:", err.message);
+      pool = null;
+      dbReady = false;
+    }
+  } else {
+    console.log("No DATABASE_URL — running without a database. Booking API returns 503 until Neon is connected.");
+  }
+  // Retry the database every minute if it was not ready (e.g. Neon string added later).
+  setInterval(async () => {
+    if (dbReady || !process.env.DATABASE_URL) return;
+    try {
+      pool = db.createPool(process.env.DATABASE_URL);
+      await pool.query("SELECT 1");
+      await db.initSchema(pool);
+      await db.seed(pool);
+      dbReady = true;
+      console.log("Database connected (retry).");
+    } catch (_) {
+      if (pool) { try { await pool.end(); } catch (_) {} pool = null; }
+    }
+  }, 60000);
+
+  app.listen(PORT, () => console.log(`BSF lab booking listening on ${PORT}`));
+}
+
+boot();
