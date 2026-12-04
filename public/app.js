@@ -100,7 +100,7 @@ function renderWeek() {
       if (s.roster && s.roster.length) {
         const r = document.createElement("div");
         r.className = "roster";
-        r.textContent = "You'll train with " + s.roster.map((x) => `${x.firstName} ${x.lastInitial}.`).join(", ");
+        r.textContent = s.roster.map((x) => `${x.firstName} ${x.lastInitial}.`).join(", ");
         info.appendChild(r);
       }
       row.appendChild(info);
