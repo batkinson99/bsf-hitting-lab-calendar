@@ -99,12 +99,6 @@ function renderDays() {
       spots.className = "spots";
       spots.textContent = `${s.filled} of ${s.capacity} spots filled` + (s.spotsLeft > 0 ? ` — ${s.spotsLeft} left` : " — full");
       info.appendChild(spots);
-      if (s.roster && s.roster.length) {
-        const r = document.createElement("div");
-        r.className = "roster";
-        r.textContent = s.roster.map((x) => `${x.firstName} ${x.lastInitial}.`).join(", ");
-        info.appendChild(r);
-      }
       row.appendChild(info);
       const btn = document.createElement("button");
       btn.type = "button";
