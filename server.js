@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const db = require("./lib/db");
 const mail = require("./lib/email");
+const push = require("./lib/push");
 const t = require("./lib/time");
 
 const app = express();
@@ -14,6 +15,11 @@ const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const RELAY_KEY = process.env.RELAY_KEY || "";
 
 app.use(express.json({ limit: "256kb" }));
+// Service workers must not be cached, or updates can take a day to reach a phone.
+app.get("/sw.js", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "public", "sw.js"));
+});
 app.use(express.static(path.join(__dirname, "public"), { maxAge: "1h" }));
 
 let pool = null;
@@ -80,6 +86,12 @@ app.get("/api/health", (req, res) => {
   res.json({ ok: true, db: dbReady, time: t.nowChicago().toISO() });
 });
 
+// Web Push public key for the admin subscribe flow. Public by design —
+// the private key never leaves the server environment.
+app.get("/api/push-public-key", (req, res) => {
+  res.json({ publicKey: push.getPublicKey() });
+});
+
 app.get("/api/week", requireDb, async (req, res) => {
   try {
     const start = typeof req.query.start === "string" && req.query.start ? req.query.start : t.todayStr();
@@ -88,6 +100,30 @@ app.get("/api/week", requireDb, async (req, res) => {
     let usage = null;
     if (email) usage = await db.weeklyUsage(pool, email, start);
     res.json({ ...week, usage });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+// Rolling window for the public booking page: N consecutive days starting
+// at `start` (default 10, cap 31). Start is clamped to today — past days
+// never render. Same day objects as /api/week; usage is the Mon–Sun week
+// containing `start`, so the "Weekly Sessions Remaining" line keeps working.
+app.get("/api/days", requireDb, async (req, res) => {
+  try {
+    const today = t.todayStr();
+    let start = typeof req.query.start === "string" && req.query.start ? req.query.start : today;
+    if (start < today) start = today;
+    let days = 10;
+    if (typeof req.query.days === "string" && req.query.days !== "") {
+      const n = parseInt(req.query.days, 10);
+      if (!Number.isNaN(n)) days = Math.min(31, Math.max(1, n));
+    }
+    const result = await db.getDays(pool, start, days);
+    const email = typeof req.query.email === "string" ? req.query.email : "";
+    let usage = null;
+    if (email) usage = await db.weeklyUsage(pool, email, start);
+    res.json({ ...result, usage });
   } catch (err) {
     res.status(500).json({ error: String(err.message || err) });
   }
@@ -103,6 +139,8 @@ app.post("/api/book", requireDb, async (req, res) => {
     if (!EMAIL_RE.test(email)) return res.status(400).json({ error: "That email address does not look right." });
     const booking = await db.book(pool, { firstName, lastName, email, phone, date, start });
     await queueBookingEmails(req, booking, "Lab session booked");
+    // Best-effort push: never blocks or fails the booking response.
+    push.notifyBooking(pool, booking, "booked").catch(() => {});
     const usage = await db.weeklyUsage(pool, email, date);
     res.json({
       booking,
@@ -133,6 +171,7 @@ app.post("/api/cancel", requireDb, async (req, res) => {
     if (confirmForfeit) {
       const booking = await db.confirmForfeitCancel(pool, bookingId, email);
       await queueBookingEmails(req, booking, "Lab session cancelled (forfeited)");
+      push.notifyBooking(pool, booking, "cancelled").catch(() => {});
       return res.json({ booking });
     }
     const result = await db.cancelBooking(pool, bookingId, email);
@@ -140,6 +179,7 @@ app.post("/api/cancel", requireDb, async (req, res) => {
       return res.json({ needsForfeitConfirm: true, hoursAway: result.hoursAway });
     }
     await queueBookingEmails(req, result.booking, "Lab session cancelled");
+    push.notifyBooking(pool, result.booking, "cancelled").catch(() => {});
     res.json({ booking: result.booking });
   } catch (err) {
     res.status(err.code || 500).json({ error: err.message || "Cancel failed." });
@@ -153,6 +193,7 @@ app.post("/api/reschedule", requireDb, async (req, res) => {
       return res.status(400).json({ error: "Booking, email, date and session are required." });
     const { oldBooking, booking } = await db.rescheduleBooking(pool, bookingId, email, date, start);
     await queueBookingEmails(req, booking, "Lab session rescheduled");
+    push.notifyBooking(pool, booking, "rescheduled", oldBooking).catch(() => {});
     res.json({
       booking,
       oldBooking,
@@ -423,9 +464,66 @@ app.get("/api/admin/export.csv", requireDb, requireAdmin, async (req, res) => {
   }
 });
 
+// ---- Web Push (admin notifications) ----------------------------------------
+// Bobby subscribes from /admin.html. Pushes fire on book/cancel/reschedule;
+// owner-copy emails are untouched.
+app.post("/api/admin/push-subscribe", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json(await push.subscribe(pool, req.body && req.body.subscription));
+  } catch (err) {
+    res.status(400).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/push-unsubscribe", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json(await push.unsubscribe(pool, req.body && req.body.endpoint));
+  } catch (err) {
+    res.status(400).json({ error: String(err.message || err) });
+  }
+});
+
+app.get("/api/admin/push-status", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json(await push.status(pool));
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/push-test", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json(await push.sendTest(pool));
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+// Change the admin password. Existing sessions stay signed in; use the new
+// password next time you sign in.
+app.post("/api/admin/change-password", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const { newPassword } = req.body || {};
+    if (!newPassword || newPassword.length < 8)
+      return res.status(400).json({ error: "Choose a password of at least 8 characters." });
+    await db.setSetting(pool, "admin_password_hash", await bcrypt.hash(newPassword, 10));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
 // ---- Boot ------------------------------------------------------------------
-async function boot() {
-  if (process.env.DATABASE_URL) {
+// injectedPool is for local tests (pg-mem): when given, it is used instead of
+// DATABASE_URL. Returns the listening server.
+async function boot(injectedPool) {
+  if (injectedPool) {
+    pool = injectedPool;
+    await db.initSchema(pool);
+    await db.seed(pool);
+    dbReady = true;
+    console.log("Database connected (injected).");
+  } else if (process.env.DATABASE_URL) {
     try {
       pool = db.createPool(process.env.DATABASE_URL);
       await pool.query("SELECT 1");
@@ -462,7 +560,11 @@ async function boot() {
     }
   }, 60000);
 
-  app.listen(PORT, () => console.log(`BSF lab booking listening on ${PORT}`));
+  return app.listen(PORT, () => console.log(`BSF lab booking listening on ${PORT}`));
 }
 
-boot();
+if (require.main === module) {
+  boot();
+}
+
+module.exports = { app, boot };
