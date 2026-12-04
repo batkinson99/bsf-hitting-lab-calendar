@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BSF Hitting Lab — Book a Session</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <img src="/bsf-logo.webp" alt="BSF Performance">
+  <h1>BSF Hitting Performance</h1>
+  <p>Coached Hitting Lab — Bo Jackson's Elite Sports, Lockport</p>
+</header>
+<main>
+  <div id="sunday-notice" class="notice hidden">
+    <strong>Open this Sunday only — Dec 6, 9 AM–1 PM.</strong>
+    Week 1 — all assessments were done during the week. This is the only Sunday the lab will be open.
+  </div>
+
+  <div id="db-warning" class="notice hidden">
+    <strong>Booking is paused.</strong>
+    <span>The booking database is still being connected — check back shortly.</span>
+  </div>
+
+  <div id="confirm-panel" class="success hidden"></div>
+
+  <div class="weeknav">
+    <button id="prev-week" type="button">‹ Prev</button>
+    <span id="week-label"></span>
+    <button id="next-week" type="button">Next ›</button>
+  </div>
+
+  <div id="week"></div>
+
+  <div class="card" id="book-card">
+    <h2>Book a session</h2>
+    <p class="muted">No account needed. Pick a session above, then enter your details.</p>
+    <div id="selected-session" class="muted">No session selected yet.</div>
+    <label for="first-name">First name</label>
+    <input id="first-name" type="text" autocomplete="given-name">
+    <label for="last-name">Last name</label>
+    <input id="last-name" type="text" autocomplete="family-name">
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email">
+    <label for="phone">Phone</label>
+    <input id="phone" type="tel" autocomplete="tel">
+    <div id="usage-line" class="muted" style="margin-top:10px"></div>
+    <div id="book-error" class="error hidden"></div>
+    <button id="confirm-booking" class="primary" type="button">Confirm Booking</button>
+  </div>
+
+  <div class="card">
+    <h2>Manage my bookings</h2>
+    <p class="muted">Enter the email you booked with — no password needed.</p>
+    <label for="manage-email">Email</label>
+    <input id="manage-email" type="email" autocomplete="email">
+    <button id="find-bookings" class="primary" type="button">Find my bookings</button>
+    <div id="my-bookings" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2>How it works</h2>
+    <p>Small-group lab sessions — up to 4 athletes per session, coached together.</p>
+    <p>Your membership includes <strong>2 sessions per week</strong>. You can book more when spots are open — the 2 included sessions are shown as “Weekly Sessions Remaining” so you always know where you stand.</p>
+    <p>Book at least <strong>6 hours</strong> before a session starts. Cancel up to <strong>12 hours</strong> before — inside 12 hours the session is forfeited.</p>
+    <p>Sessions are 45 minutes. Weekdays 3:00–8:00 PM, Saturdays 9:00 AM–1:00 PM, Sundays closed (except this Sunday, Dec 6, 9 AM–1 PM).</p>
+    <p class="muted">Questions? Email Bobby at batkinson@bsfperformance.com</p>
+  </div>
+</main>
+<footer>
+  <a href="/admin.html">Admin sign-in</a> · BSF Hitting Performance
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>

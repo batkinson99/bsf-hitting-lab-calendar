@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #fff; color: #111; }
+a { color: #111; }
+header { background: #000; color: #fff; padding: 18px 16px; text-align: center; }
+header img { height: 44px; width: auto; display: block; margin: 0 auto 8px; }
+header h1 { margin: 0; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; }
+header p { margin: 4px 0 0; font-size: 13px; color: #bbb; }
+main { max-width: 720px; margin: 0 auto; padding: 16px; }
+.notice { border: 2px solid #000; padding: 12px 14px; margin: 0 0 16px; font-size: 15px; line-height: 1.45; background: #f5f5f5; }
+.notice strong { display: block; font-size: 16px; margin-bottom: 4px; }
+.weeknav { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 12px; }
+.weeknav button { background: #000; color: #fff; border: none; padding: 8px 14px; font-size: 15px; border-radius: 6px; cursor: pointer; }
+.weeknav button:disabled { background: #ccc; cursor: default; }
+.weeknav span { font-weight: 700; font-size: 15px; }
+.day { margin-bottom: 18px; }
+.day h2 { font-size: 17px; margin: 0 0 8px; border-bottom: 2px solid #000; padding-bottom: 4px; }
+.session { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+.session .info { flex: 1; min-width: 0; }
+.session .time { font-weight: 700; font-size: 16px; }
+.session .spots { font-size: 13px; color: #555; margin-top: 2px; }
+.session .roster { font-size: 13px; color: #555; margin-top: 2px; }
+.session button { background: #000; color: #fff; border: none; padding: 10px 16px; font-size: 15px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.session button:disabled { background: #ddd; color: #888; cursor: default; }
+.closed { font-size: 13px; color: #888; }
+.card { border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+.card h2 { margin: 0 0 10px; font-size: 17px; }
+.card p { font-size: 14px; line-height: 1.5; margin: 6px 0; }
+label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+input, select { width: 100%; padding: 11px 10px; font-size: 16px; border: 1px solid #999; border-radius: 6px; }
+button.primary { background: #000; color: #fff; border: none; padding: 13px 18px; font-size: 16px; border-radius: 6px; cursor: pointer; width: 100%; margin-top: 14px; }
+button.primary:disabled { background: #999; cursor: default; }
+button.link { background: none; border: none; text-decoration: underline; font-size: 14px; cursor: pointer; padding: 4px 0; }
+.error { color: #b00020; font-size: 14px; margin-top: 8px; }
+.success { border: 2px solid #000; background: #f5f5f5; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+.success h2 { margin: 0 0 8px; }
+.success a { display: inline-block; margin: 6px 12px 6px 0; font-weight: 600; }
+.muted { color: #666; font-size: 13px; }
+.booking-row { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid #eee; padding: 10px 0; align-items: center; }
+.booking-row .binfo { font-size: 14px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.tabs button { border: 1px solid #000; background: #fff; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.tabs button.active { background: #000; color: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #eee; vertical-align: top; }
+footer { text-align: center; padding: 20px 16px 30px; font-size: 13px; color: #888; }
+footer a { color: #888; }
+.hidden { display: none !important; }

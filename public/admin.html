@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BSF Hitting Lab — Admin</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <img src="/bsf-logo.webp" alt="BSF Performance">
+  <h1>BSF Hitting Lab — Admin</h1>
+  <p>Bo Jackson's Elite Sports, Lockport</p>
+</header>
+<main>
+  <div id="login-card" class="card">
+    <h2>Admin sign-in</h2>
+    <div id="setup-box" class="hidden">
+      <p>No admin password is set yet. Choose one now (at least 8 characters).</p>
+      <label for="setup-password">Set admin password</label>
+      <input id="setup-password" type="password">
+      <button id="setup-btn" class="primary" type="button">Set password</button>
+    </div>
+    <div id="login-box">
+      <label for="admin-password">Password</label>
+      <input id="admin-password" type="password" autocomplete="current-password">
+      <div id="login-error" class="error hidden"></div>
+      <button id="login-btn" class="primary" type="button">Sign in</button>
+    </div>
+  </div>
+
+  <div id="admin-main" class="hidden">
+    <div class="tabs">
+      <button data-tab="calendar" class="active" type="button">Calendar</button>
+      <button data-tab="sessions" type="button">Sessions</button>
+      <button data-tab="blocked" type="button">Blocked days</button>
+      <button data-tab="deliveries" type="button">Email delivery</button>
+      <button data-tab="export" type="button">Export</button>
+      <button id="logout-btn" type="button">Sign out</button>
+    </div>
+
+    <div id="tab-calendar">
+      <div class="weeknav">
+        <button id="cal-prev" type="button">‹ Prev</button>
+        <span id="cal-label"></span>
+        <button id="cal-next" type="button">Next ›</button>
+      </div>
+      <div id="cal-week"></div>
+    </div>
+
+    <div id="tab-sessions" class="hidden">
+      <div class="card">
+        <h2>Add a one-off session</h2>
+        <label for="ov-date">Date</label>
+        <input id="ov-date" type="date">
+        <label for="ov-start">Start (24h, e.g. 09:00)</label>
+        <input id="ov-start" type="text" placeholder="09:00">
+        <label for="ov-end">End (24h, e.g. 09:45)</label>
+        <input id="ov-end" type="text" placeholder="09:45">
+        <label for="ov-cap">Capacity</label>
+        <input id="ov-cap" type="number" value="4" min="1" max="20">
+        <div id="ov-error" class="error hidden"></div>
+        <button id="ov-add" class="primary" type="button">Add session</button>
+      </div>
+      <div class="card">
+        <h2>One-off sessions &amp; overrides</h2>
+        <div id="ov-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-blocked" class="hidden">
+      <div class="card">
+        <h2>Block a day</h2>
+        <label for="block-date">Date</label>
+        <input id="block-date" type="date">
+        <label for="block-reason">Reason</label>
+        <input id="block-reason" type="text" placeholder="Holiday / facility closed">
+        <button id="block-add" class="primary" type="button">Block day</button>
+      </div>
+      <div class="card">
+        <h2>Blocked days</h2>
+        <div id="block-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-deliveries" class="hidden">
+      <div class="card">
+        <h2>Email delivery</h2>
+        <p class="muted">Confirmation emails to families and owner copies to batkinson@bsfperformance.com. Queued emails send when an SMTP sender is configured, or via the outbox relay.</p>
+        <div id="delivery-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-export" class="hidden">
+      <div class="card">
+        <h2>Export &amp; backup</h2>
+        <p>Download a full CSV of every booking (names, emails, phones, status) — your backup if the database ever needs to be rebuilt.</p>
+        <p><a href="/api/admin/export.csv" class="primary" style="display:inline-block;padding:12px 18px;background:#000;color:#fff;border-radius:6px;text-decoration:none">Download full bookings CSV</a></p>
+        <p><a href="/api/export.csv">Public bookings CSV (no emails/phones)</a></p>
+        <p class="muted">Tip: download the full CSV weekly. The database is on Neon (free tier) — if it is ever reset, the CSV is the record.</p>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="/admin.js"></script>
+</body>
+</html>
