@@ -31,6 +31,59 @@
 
   <div id="confirm-panel" class="success hidden"></div>
 
+  <div class="notice">
+    <strong>Train with hitters like you.</strong>
+    Please try to schedule with hitters of a similar age and skill level. This allows us to create the best possible training environment for everyone. If you are unsure where you stand, please reach out to Bobby. If your schedule does not allow you to train with a similar group, feel free to schedule with another available group.
+  </div>
+
+  <div class="notice">
+    <strong>Arrive ready to hit.</strong>
+    All hitters must be fully warmed up, prepped and ready to hit at the start of their scheduled session. Please arrive early enough to complete your individual preparation. Your scheduled session is training time, not warm-up time.
+  </div>
+
+  <h2 class="section-title">Book a session</h2>
+  <p class="muted">Pick what you want to book first — then choose a date and time.</p>
+  <div id="options" class="options">
+    <button type="button" class="option-card" data-option="skill">
+      <span class="option-title">Skill Development Session</span>
+      <span class="option-meta">50 minutes · Uses 1 weekly session</span>
+      <span class="option-desc">Individualized swing development, movement patterns, swing mechanics, barrel control, programmed drills and coaching feedback. Build a more efficient, consistent swing and learn your individual training needs.</span>
+      <span class="option-who"><strong>Who should book this?</strong> Younger and developing hitters should prioritize two skill development sessions most weeks. More experienced hitters should keep working skill development when mechanical adjustments are needed.</span>
+    </button>
+    <button type="button" class="option-card" data-option="ipitch">
+      <span class="option-title">iPitch Performance Session</span>
+      <span class="option-meta">50 minutes · Uses 1 weekly session</span>
+      <span class="option-desc">Challenge yourself against game-like pitching on the iPitch machine — timing, pitch recognition, swing decisions, different velocities, pitch shapes and in-game performance. Transfer your training into competitive game situations.</span>
+      <span class="option-who"><strong>Who should book this?</strong> More experienced and competitive hitters should aim for one skill development session and one iPitch performance session per week. Advanced hitters who manage their own preparation may benefit from two iPitch sessions per week.</span>
+    </button>
+    <button type="button" class="option-card" data-option="combined">
+      <span class="option-title">Combined Hitting Session</span>
+      <span class="option-meta">100 minutes of training · Uses both weekly sessions</span>
+      <span class="option-desc">A skill development session followed by an iPitch performance session in the same visit. Develop your swing, then immediately apply those adjustments against game-like pitching. Two back-to-back 50-minute sessions, reserved together.</span>
+      <span class="option-who"><strong>Who should book this?</strong> Hitters who want to complete both weekly sessions in one visit and combine swing development with game-like performance training.</span>
+    </button>
+    <button type="button" class="option-card" data-option="college">
+      <span class="option-title">College and Pro Session</span>
+      <span class="option-meta">60 minutes · Uses 1 weekly session</span>
+      <span class="option-desc">For college and pro hitters. Train in the weekday 1:00–3:00 PM College/Pro sessions — game-like work against advanced pitching with coaching feedback.</span>
+      <span class="option-who"><strong>Who should book this?</strong> College and pro players — pick this option instead of the regular sessions.</span>
+    </button>
+    <button type="button" class="option-card" data-option="call">
+      <span class="option-title">Schedule a Call with Bobby</span>
+      <span class="option-meta">30 minutes · Included in membership · Does not count toward weekly sessions</span>
+      <span class="option-desc">Talk with Bobby Atkinson, Director of Hitting Performance, about anything hitting-related — swing mechanics and adjustments, your training plan, how to train on your own, in-season performance and struggles, game approach and timing, swing video and assessment results, or how to structure your weekly sessions.</span>
+      <span class="option-who"><strong>Your development doesn't stop when you leave the lab.</strong> Whether you're training on your own, preparing for the season or competing through it, we're here to help.</span>
+    </button>
+  </div>
+
+  <div class="card">
+    <h2>How Should I Structure My Weekly Training?</h2>
+    <p>These are recommendations, not rules — pick the sessions that fit your needs each week. If you're unsure, book a call with Bobby.</p>
+    <p><strong>Developing Hitters</strong> — younger and less experienced athletes<br>2 Skill Development Sessions. Prioritize a strong mechanical foundation, movement patterns, barrel control and quality training habits.</p>
+    <p><strong>Competitive Hitters</strong> — more experienced athletes<br>1 Skill Development Session + 1 iPitch Performance Session. Balance mechanical development with game-like training — apply your adjustments against challenging pitching.</p>
+    <p><strong>Advanced Hitters</strong> — experienced and independent athletes<br>2 iPitch Performance Sessions. If you can manage your own preparation and swing development, challenge yourself against game-like pitching and focus on transferring skills into games.</p>
+  </div>
+
   <div class="weeknav">
     <button id="back-today" type="button" class="hidden">‹ Back to today</button>
     <span id="week-label"></span>
@@ -42,7 +95,7 @@
   <div class="card" id="book-card">
     <h2>Book a session</h2>
     <p class="muted">No account needed. Pick a session above, then enter your details.</p>
-    <div id="selected-session" class="muted">No session selected yet.</div>
+    <div id="selected-session" class="muted">Pick one of the five options above first.</div>
     <label for="first-name">First name</label>
     <input id="first-name" type="text" autocomplete="given-name">
     <label for="last-name">Last name</label>
@@ -51,6 +104,12 @@
     <input id="email" type="email" autocomplete="email">
     <label for="phone">Phone</label>
     <input id="phone" type="tel" autocomplete="tel">
+    <div id="ack-box" class="ack hidden">
+      <label class="ack-label">
+        <input id="ack" type="checkbox">
+        <span>I confirm that I can attend this session and will arrive fully warmed up, prepped and ready to hit at my scheduled start time. I understand that I should only book sessions I know I can attend, rather than reserving a spot just in case. I understand that canceling less than 12 hours before my session or failing to attend will result in the loss of that weekly session without the ability to reschedule.</span>
+      </label>
+    </div>
     <div id="usage-line" class="muted" style="margin-top:10px"></div>
     <div id="book-error" class="error hidden"></div>
     <button id="confirm-booking" class="primary" type="button">Confirm Booking</button>
@@ -67,9 +126,10 @@
 
   <div class="card">
     <h2>How it works</h2>
-    <p>Your membership includes <strong>2 sessions per week</strong>. You can book more when spots are open — the 2 included sessions are shown as “Weekly Sessions Remaining” so you always know where you stand.</p>
+    <p>Your membership includes <strong>2 sessions per week</strong> as a guide — book the sessions you need when spots are open. “Weekly Sessions Remaining” shows where you stand.</p>
     <p>Book at least <strong>6 hours</strong> before a session starts. Cancel up to <strong>12 hours</strong> before — inside 12 hours the session is forfeited.</p>
-    <p>Sessions are 45 minutes. Weekdays 1:00–3:00 PM are <strong>College/Pro Only</strong> 1-hour sessions; regular sessions run weekdays 3:00–8:00 PM, Saturdays 9:00 AM–1:00 PM. Sundays closed (except this Sunday, Dec 6, 9 AM–1 PM).</p>
+    <p>Lab sessions are 50 minutes. Weekdays 1:00–3:00 PM are <strong>College/Pro Only</strong> 1-hour sessions; regular sessions run weekdays 3:00–8:00 PM, Saturdays 9:00 AM–12:20 PM. Sundays closed (except this Sunday, Dec 6, 9 AM–1 PM).</p>
+    <p>Calls with Bobby: weekdays 10:00 AM–12:00 PM, Monday &amp; Thursday 8:00–10:00 PM, Saturdays 3:00–5:00 PM. Calls don't count toward your weekly sessions.</p>
     <p class="muted">Questions? Email Bobby at batkinson@bsfperformance.com</p>
   </div>
 </main>

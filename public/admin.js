@@ -54,7 +54,66 @@ function showAdmin() {
   loadCalendar();
   loadSchedule();
   loadDeliveries();
+  loadOverview();
 }
+
+let overviewData = null;
+
+async function loadOverview() {
+  const res = await api("/api/admin/overview");
+  if (!res.ok) return;
+  overviewData = await res.json();
+  renderCalls();
+}
+
+function renderCalls() {
+  if (!overviewData) return;
+  const calls = (overviewData.upcoming || []).filter((b) => b.kind === "call");
+  $("call-list").innerHTML = calls.length
+    ? calls.map((b) => `<div class="booking-row"><div class="binfo"><strong>${esc(b.firstName)} ${esc(b.lastName)}</strong> — ${esc(fmtDay(b.date))}, ${esc(fmtTime(b.start))} – ${esc(fmtTime(b.end))}<br><span class="muted">${esc(b.email)} · ${esc(b.phone)}</span></div></div>`).join("")
+    : "<p class='muted'>No calls booked yet.</p>";
+}
+
+async function loadRoster() {
+  const res = await api("/api/admin/roster");
+  if (!res.ok) return;
+  const data = await res.json();
+  const rows = data.roster || [];
+  $("roster-list").innerHTML = rows.length
+    ? `<p class="muted">${rows.length} athletes on the roster.</p>` +
+      `<table><tr><th>Name</th><th>Email</th><th>Born</th><th>Age now</th></tr>` +
+      rows.map((r) => `<tr><td>${esc(r.firstName)} ${esc(r.lastName)}</td><td>${esc(r.email)}</td><td>${esc(r.dob)}</td><td>${esc(String(ageOn(r.dob)))}</td></tr>`).join("") +
+      `</table>`
+    : "<p class='muted'>Roster is empty — import it below. Session cards will show names without ages until then.</p>";
+}
+
+function ageOn(dobISO) {
+  const dob = new Date(dobISO + "T12:00:00");
+  const now = new Date();
+  let age = now.getFullYear() - dob.getFullYear();
+  if (now < new Date(dob.getFullYear() + age, dob.getMonth(), dob.getDate())) age -= 1;
+  return age;
+}
+
+$("roster-import").addEventListener("click", async () => {
+  const errEl = $("roster-error");
+  const okEl = $("roster-success");
+  errEl.classList.add("hidden");
+  okEl.classList.add("hidden");
+  const rows = $("roster-csv").value.split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+    const [firstName, lastName, email, dob] = line.split(",").map((x) => (x || "").trim());
+    return { firstName, lastName, email, dob };
+  }).filter((r) => r.firstName && r.email && r.dob);
+  if (!rows.length) { errEl.textContent = "No valid rows — use: First name, Last name, email, YYYY-MM-DD"; errEl.classList.remove("hidden"); return; }
+  const res = await api("/api/admin/roster/import", { method: "POST", body: JSON.stringify({ rows }) });
+  const data = await res.json();
+  if (!res.ok) { errEl.textContent = data.error || "Import failed."; errEl.classList.remove("hidden"); return; }
+  okEl.textContent = `Imported ${data.imported} rows — ${data.total} athletes on the roster.`;
+  okEl.classList.remove("hidden");
+  $("roster-csv").value = "";
+  loadRoster();
+  loadCalendar();
+});
 
 $("setup-btn").addEventListener("click", async () => {
   const password = $("setup-password").value;
@@ -88,12 +147,15 @@ document.querySelectorAll(".tabs [data-tab]").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tabs [data-tab]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
-    for (const t of ["calendar", "sessions", "blocked", "deliveries", "notifications", "export"]) {
+    for (const t of ["calendar", "calls", "roster", "sessions", "blocked", "deliveries", "notifications", "export"]) {
       $("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
     }
     if (btn.dataset.tab === "sessions" || btn.dataset.tab === "blocked") loadSchedule();
     if (btn.dataset.tab === "deliveries") loadDeliveries();
     if (btn.dataset.tab === "notifications") loadPushStatus();
+    if (btn.dataset.tab === "calls") { loadOverview(); }
+    if (btn.dataset.tab === "roster") loadRoster();
+    if (btn.dataset.tab === "calendar") loadCalendar();
   });
 });
 
@@ -116,10 +178,22 @@ async function loadCalendar() {
     for (const s of day.sessions) {
       const row = document.createElement("div");
       row.className = "session";
+      const typeBadge = s.sessionType === "skill" ? "Skill Dev" : s.sessionType === "ipitch" ? "iPitch" : s.sessionType === "college_pro" ? "College/Pro" : "Lab";
       row.innerHTML = `<div class="info"><div class="time">${esc(fmtTime(s.start))} – ${esc(fmtTime(s.end))}</div>` +
+        `<div class="label-badge">${esc(typeBadge)}</div>` +
         (s.label ? `<div class="label-badge">${esc(s.label)}</div>` : "") +
         `<div class="spots">${s.filled} of ${s.capacity} spots filled</div>` +
-        (s.roster.length ? `<div class="roster">${s.roster.map((x) => esc(x.firstName + " " + x.lastInitial + ".")).join(", ")}</div>` : `<div class="roster">No bookings yet</div>`) +
+        (s.roster.length ? `<div class="roster">${s.roster.map((x) => esc(x.firstName + " " + x.lastInitial + "." + (x.age != null ? " (Age " + x.age + ")" : "") + (x.combined ? " [Combined]" : ""))).join(", ")}</div>` : `<div class="roster">No bookings yet</div>`) +
+        `</div>`;
+      div.appendChild(row);
+    }
+    for (const s of (day.calls || [])) {
+      const row = document.createElement("div");
+      row.className = "session";
+      row.innerHTML = `<div class="info"><div class="time">${esc(fmtTime(s.start))} – ${esc(fmtTime(s.end))}</div>` +
+        `<div class="label-badge">Call</div>` +
+        `<div class="spots">${s.filled >= s.capacity ? "Taken" : "Available"}</div>` +
+        (s.roster.length ? `<div class="roster">${s.roster.map((x) => esc(x.firstName + " " + x.lastInitial + ".")).join(", ")}</div>` : `<div class="roster">No calls booked</div>`) +
         `</div>`;
       div.appendChild(row);
     }

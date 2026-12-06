@@ -38,6 +38,8 @@
   <div id="admin-main" class="hidden">
     <div class="tabs">
       <button data-tab="calendar" class="active" type="button">Calendar</button>
+      <button data-tab="calls" type="button">Calls</button>
+      <button data-tab="roster" type="button">Roster</button>
       <button data-tab="sessions" type="button">Sessions</button>
       <button data-tab="blocked" type="button">Blocked days</button>
       <button data-tab="deliveries" type="button">Email delivery</button>
@@ -53,6 +55,27 @@
         <button id="cal-next" type="button">Next ›</button>
       </div>
       <div id="cal-week"></div>
+    </div>
+
+    <div id="tab-calls" class="hidden">
+      <div class="card">
+        <h2>Calls with Bobby</h2>
+        <p class="muted">Upcoming consultation calls. Call hours: weekdays 10:00 AM–12:00 PM, Monday &amp; Thursday 8:00–10:00 PM, Saturdays 3:00–5:00 PM. Calls never count toward weekly sessions.</p>
+        <div id="call-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-roster" class="hidden">
+      <div class="card">
+        <h2>Member roster (ages)</h2>
+        <p class="muted">Ages on session cards come from this roster, matched by booking email. Import it from the assessment email list (one per line: First name, Last name, email, date of birth YYYY-MM-DD). The roster lives only in the database — never in the code.</p>
+        <label for="roster-csv">Paste roster CSV lines</label>
+        <textarea id="roster-csv" rows="6" placeholder="Caleb,Mease,calebmease@icloud.com,2009-09-24"></textarea>
+        <div id="roster-error" class="error hidden"></div>
+        <p id="roster-success" class="hidden"></p>
+        <button id="roster-import" class="primary" type="button">Import roster</button>
+        <div id="roster-list" style="margin-top:12px"></div>
+      </div>
     </div>
 
     <div id="tab-sessions" class="hidden">
