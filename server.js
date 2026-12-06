@@ -58,20 +58,20 @@ async function flushOutbox() {
   }
 }
 
-async function queueBookingEmails(req, booking, verb) {
+async function queueBookingEmails(req, view, verb) {
   const url = baseUrl(req);
-  const conf = mail.confirmationEmail(booking, url);
+  const conf = mail.confirmationEmail(view, url);
   await db.queueDelivery(pool, {
-    bookingId: booking.id,
+    bookingId: view.id,
     kind: verb === "Lab session booked" ? "confirmation" : "confirmation_update",
-    toEmail: booking.email,
+    toEmail: view.email,
     subject: conf.subject,
     bodyText: conf.text,
     bodyHtml: conf.html,
   });
-  const owner = mail.ownerEmail(booking, verb);
+  const owner = mail.ownerEmail(view, verb);
   await db.queueDelivery(pool, {
-    bookingId: booking.id,
+    bookingId: view.id,
     kind: "owner_copy",
     toEmail: db.OWNER_EMAIL,
     subject: owner.subject,
@@ -79,6 +79,14 @@ async function queueBookingEmails(req, booking, verb) {
     bodyHtml: owner.html,
   });
   flushOutbox().catch(() => {});
+}
+
+// For a combined booking, one confirmation covers both legs (single email
+// to the family, single owner copy, single push).
+async function queueCombinedEmails(req, legs, verb) {
+  const view = mail.combinedView(legs[0], legs[1]);
+  await queueBookingEmails(req, view, verb);
+  return view;
 }
 
 // ---- Public API ------------------------------------------------------------
@@ -133,12 +141,29 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 app.post("/api/book", requireDb, async (req, res) => {
   try {
-    const { firstName, lastName, email, phone, date, start } = req.body || {};
+    const { firstName, lastName, email, phone, date, start, kind, sessionType, combined } = req.body || {};
     if (!firstName || !lastName || !email || !phone || !date || !start)
       return res.status(400).json({ error: "First name, last name, email, phone, date and session are all required." });
     if (!EMAIL_RE.test(email)) return res.status(400).json({ error: "That email address does not look right." });
-    const booking = await db.book(pool, { firstName, lastName, email, phone, date, start });
-    await queueBookingEmails(req, booking, "Lab session booked");
+    if (kind && kind !== "lab" && kind !== "call")
+      return res.status(400).json({ error: "Unknown booking type." });
+    if (combined) {
+      if (kind === "call") return res.status(400).json({ error: "Calls can't be combined." });
+      const { bookings, combinedGroup } = await db.bookCombined(pool, { firstName, lastName, email, phone, date, start });
+      const view = await queueCombinedEmails(req, bookings, "Lab session booked");
+      push.notifyBooking(pool, view, "booked").catch(() => {});
+      const usage = await db.weeklyUsage(pool, email, date);
+      return res.json({
+        bookings,
+        combinedGroup,
+        usage,
+        googleCalLink: mail.googleCalLink(view),
+        icsUrl: `/api/ics/${bookings[0].id}?token=${bookings[0].icsToken}`,
+      });
+    }
+    const booking = await db.book(pool, { firstName, lastName, email, phone, date, start, kind: kind || "lab", sessionType: sessionType || null });
+    const verb = booking.kind === "call" ? "Call with Bobby booked" : "Lab session booked";
+    await queueBookingEmails(req, booking, verb);
     // Best-effort push: never blocks or fails the booking response.
     push.notifyBooking(pool, booking, "booked").catch(() => {});
     const usage = await db.weeklyUsage(pool, email, date);
@@ -170,15 +195,35 @@ app.post("/api/cancel", requireDb, async (req, res) => {
     if (!bookingId || !email) return res.status(400).json({ error: "Booking and email are required." });
     if (confirmForfeit) {
       const booking = await db.confirmForfeitCancel(pool, bookingId, email);
-      await queueBookingEmails(req, booking, "Lab session cancelled (forfeited)");
+      if (booking.combinedGroup && booking.legs) {
+        const view = mail.combinedView(booking.legs[0], booking.legs[1]);
+        view.forfeited = booking.forfeited;
+        await queueCombinedEmails(req, booking.legs, "Lab session cancelled (forfeited)");
+        push.notifyBooking(pool, view, "cancelled").catch(() => {});
+        return res.json({ booking, legs: booking.legs });
+      }
+      const verb = booking.kind === "call" ? "Call with Bobby cancelled" : "Lab session cancelled (forfeited)";
+      await queueBookingEmails(req, booking, verb);
       push.notifyBooking(pool, booking, "cancelled").catch(() => {});
       return res.json({ booking });
     }
     const result = await db.cancelBooking(pool, bookingId, email);
     if (result.needsForfeitConfirm) {
-      return res.json({ needsForfeitConfirm: true, hoursAway: result.hoursAway });
+      return res.json({
+        needsForfeitConfirm: true,
+        hoursAway: result.hoursAway,
+        forfeitCount: result.forfeitCount || 1,
+        isCombined: !!(result.legs && result.legs.length > 1),
+      });
     }
-    await queueBookingEmails(req, result.booking, "Lab session cancelled");
+    if (result.legs && result.legs.length > 1) {
+      await queueCombinedEmails(req, result.legs, "Lab session cancelled");
+      const view = mail.combinedView(result.legs[0], result.legs[1]);
+      push.notifyBooking(pool, view, "cancelled").catch(() => {});
+      return res.json({ booking: result.booking, legs: result.legs });
+    }
+    const verb = result.booking.kind === "call" ? "Call with Bobby cancelled" : "Lab session cancelled";
+    await queueBookingEmails(req, result.booking, verb);
     push.notifyBooking(pool, result.booking, "cancelled").catch(() => {});
     res.json({ booking: result.booking });
   } catch (err) {
@@ -191,8 +236,21 @@ app.post("/api/reschedule", requireDb, async (req, res) => {
     const { bookingId, email, date, start } = req.body || {};
     if (!bookingId || !email || !date || !start)
       return res.status(400).json({ error: "Booking, email, date and session are required." });
-    const { oldBooking, booking } = await db.rescheduleBooking(pool, bookingId, email, date, start);
-    await queueBookingEmails(req, booking, "Lab session rescheduled");
+    const { oldBooking, booking, legs, oldLegs } = await db.rescheduleBooking(pool, bookingId, email, date, start);
+    if (legs && legs.length > 1) {
+      const view = await queueCombinedEmails(req, legs, "Lab session rescheduled");
+      const oldView = mail.combinedView(oldLegs[0], oldLegs[1]);
+      push.notifyBooking(pool, view, "rescheduled", oldView).catch(() => {});
+      return res.json({
+        booking,
+        legs,
+        oldBooking,
+        googleCalLink: mail.googleCalLink(view),
+        icsUrl: `/api/ics/${booking.id}?token=${booking.icsToken}`,
+      });
+    }
+    const verb = booking.kind === "call" ? "Call with Bobby rescheduled" : "Lab session rescheduled";
+    await queueBookingEmails(req, booking, verb);
     push.notifyBooking(pool, booking, "rescheduled", oldBooking).catch(() => {});
     res.json({
       booking,
@@ -210,7 +268,13 @@ app.get("/api/ics/:id", requireDb, async (req, res) => {
     const booking = await db.getBooking(pool, req.params.id);
     if (!booking || booking.icsToken !== req.query.token)
       return res.status(404).send("Not found.");
-    const ics = mail.icsContent(booking, baseUrl(req));
+    // A combined booking's .ics spans both legs (100 minutes).
+    let view = booking;
+    if (booking.combinedGroup) {
+      const legs = await db.getCombinedLegs(pool, booking.combinedGroup);
+      if (legs.length > 1) view = mail.combinedView(legs[0], legs[1]);
+    }
+    const ics = mail.icsContent(view, baseUrl(req));
     res.setHeader("Content-Type", "text/calendar; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="bsf-lab-session-${booking.date}.ics"`);
     res.send(ics);
@@ -224,10 +288,10 @@ app.get("/api/export.csv", requireDb, async (req, res) => {
   // included in the public export; the full export lives in admin.
   try {
     const bookings = await db.allBookings(pool, 1000);
-    const lines = ["date,start,end,first_name,last_initial,status,created_at"];
+    const lines = ["date,start,end,first_name,last_initial,kind,session_type,status,created_at"];
     for (const b of bookings) {
       lines.push(
-        [b.date, b.start, b.end, b.firstName, (b.lastName || "?").charAt(0), b.status, b.createdAt]
+        [b.date, b.start, b.end, b.firstName, (b.lastName || "?").charAt(0), b.kind, b.sessionType || "", b.status, b.createdAt]
           .map((v) => `"${String(v).replace(/"/g, '""')}"`)
           .join(",")
       );
@@ -445,13 +509,37 @@ app.post("/api/admin/deliveries/:id/retry", requireDb, requireAdmin, async (req,
   }
 });
 
+// ---- Member roster (ages for session cards) -------------------------------
+// The roster is member PII, so it lives only in the database — never in the
+// repo. Import it from the assessment email list (CSV rows: first name,
+// last name, email, date of birth) after deploy, or whenever it changes.
+app.get("/api/admin/roster", requireDb, requireAdmin, async (req, res) => {
+  try {
+    res.json({ roster: await db.listRoster(pool) });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
+app.post("/api/admin/roster/import", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const rows = (req.body && req.body.rows) || [];
+    if (!Array.isArray(rows) || rows.length === 0 || rows.length > 500)
+      return res.status(400).json({ error: "Send 1–500 roster rows." });
+    const count = await db.seedRoster(pool, rows);
+    res.json({ ok: true, imported: count, total: (await db.listRoster(pool)).length });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
 app.get("/api/admin/export.csv", requireDb, requireAdmin, async (req, res) => {
   try {
     const bookings = await db.allBookings(pool, 5000);
-    const lines = ["id,date,start,end,first_name,last_name,email,phone,status,forfeited,created_at"];
+    const lines = ["id,date,start,end,first_name,last_name,email,phone,kind,session_type,combined_group,status,forfeited,created_at"];
     for (const b of bookings) {
       lines.push(
-        [b.id, b.date, b.start, b.end, b.firstName, b.lastName, b.email, b.phone, b.status, b.forfeited, b.createdAt]
+        [b.id, b.date, b.start, b.end, b.firstName, b.lastName, b.email, b.phone, b.kind, b.sessionType || "", b.combinedGroup || "", b.status, b.forfeited, b.createdAt]
           .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
           .join(",")
       );
