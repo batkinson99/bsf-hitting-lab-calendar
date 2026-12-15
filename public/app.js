@@ -270,6 +270,31 @@ async function confirmBooking() {
     err.classList.remove("hidden");
     return;
   }
+
+  // Soft age-group warning: if the booker's age is 3+ years away from
+  // everyone already in the group, nudge toward a closer-age session.
+  if (selected.kind === "lab" && selected.sessionType !== "college_pro") {
+    try {
+      const day = currentDays.days.find((d) => d.date === selected.date);
+      const slot = day && day.sessions.find((x) => x.start === selected.start);
+      const ages = slot ? slot.roster.map((x) => x.age).filter((x) => x != null) : [];
+      if (ages.length) {
+        const r = await fetch("/api/athlete-age?" + new URLSearchParams({ email, firstName, date: selected.date }));
+        const { age } = await r.json();
+        if (age != null && ages.every((x) => Math.abs(x - age) >= 3)) {
+          const lo = Math.min(...ages), hi = Math.max(...ages);
+          const range = lo === hi ? `age ${lo}` : `ages ${lo}–${hi}`;
+          const ok = confirm(
+            `Quick heads-up on ages\n\nThis group is mostly ${range}, and ${firstName} is ${age}. ` +
+            `Groups run best when ages are close, so you may want to pick a session with hitters nearer his age.\n\n` +
+            `You can still book this session if it works best for your schedule.\n\n` +
+            `OK = book this one anyway · Cancel = pick a different session`
+          );
+          if (!ok) return;
+        }
+      }
+    } catch (_) { /* warning is best-effort; never block booking */ }
+  }
   const btn = $("confirm-booking");
   btn.disabled = true;
   btn.textContent = "Booking…";
