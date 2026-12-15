@@ -137,6 +137,20 @@ app.get("/api/days", requireDb, async (req, res) => {
   }
 });
 
+
+// Age of a booker from the roster (for the soft age-group warning).
+app.get("/api/athlete-age", requireDb, async (req, res) => {
+  try {
+    const email = typeof req.query.email === "string" ? req.query.email : "";
+    const firstName = typeof req.query.firstName === "string" ? req.query.firstName : "";
+    const date = typeof req.query.date === "string" && req.query.date ? req.query.date : t.todayStr();
+    const roster = await db.listRoster(pool);
+    res.json({ age: db.ageFor(roster, email, firstName, date) });
+  } catch (err) {
+    res.status(500).json({ error: String(err.message || err) });
+  }
+});
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 app.post("/api/book", requireDb, async (req, res) => {
