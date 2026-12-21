@@ -457,6 +457,22 @@ app.get("/api/admin/schedule", requireDb, requireAdmin, async (req, res) => {
   }
 });
 
+
+app.post("/api/admin/book", requireDb, requireAdmin, async (req, res) => {
+  try {
+    const { firstName, lastName, email, phone, date, start, kind } = req.body || {};
+    if (!firstName || !lastName || !email || !phone || !date || !start)
+      return res.status(400).json({ error: "First name, last name, email, phone, date and session are all required." });
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ error: "That email address does not look right." });
+    const booking = await db.bookAdmin(pool, { firstName, lastName, email, phone, date, start, kind: kind || "lab" });
+    await queueBookingEmails(req, booking, "Lab session booked");
+    push.notifyBooking(pool, booking, "booked").catch(() => {});
+    res.json({ booking });
+  } catch (err) {
+    res.status(err.code || 500).json({ error: err.message || "Booking failed." });
+  }
+});
+
 app.post("/api/admin/session-override", requireDb, requireAdmin, async (req, res) => {
   try {
     const { date, start, end, capacity, added, removed } = req.body || {};
