@@ -130,7 +130,7 @@ function renderDays() {
     } else if (!slots.length) {
       const p = document.createElement("p");
       p.className = "closed";
-      p.textContent = isCallDay ? "No call times this day" : "No sessions — lab closed";
+      p.textContent = isCallDay ? "No call times this day" : "No open sessions this day";
       div.appendChild(p);
     }
     for (const s of slots) {
