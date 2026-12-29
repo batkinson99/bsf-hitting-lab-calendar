@@ -128,6 +128,13 @@ app.get("/api/days", requireDb, async (req, res) => {
       if (!Number.isNaN(n)) days = Math.min(31, Math.max(1, n));
     }
     const result = await db.getDays(pool, start, days);
+    // Public calendar: a group comes off once it closes (6-hour deadline
+    // passed or session past). Open and full groups stay visible.
+    for (const day of result.days) {
+      day.sessions = day.sessions.filter(
+        (s) => s.closedReason !== "deadline" && s.closedReason !== "past"
+      );
+    }
     const email = typeof req.query.email === "string" ? req.query.email : "";
     let usage = null;
     if (email) usage = await db.weeklyUsage(pool, email, start);
